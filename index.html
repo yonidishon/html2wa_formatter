@@ -1,0 +1,298 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Gmail HTML to WhatsApp Converter</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <style>
+        /* Custom styles for better textarea readability and feel */
+        body { font-family: 'Inter', sans-serif; background-color: #f7fafc; }
+        textarea {
+            resize: none;
+            line-height: 1.6;
+            border: 2px solid #e2e8f0;
+            transition: border-color 0.2s;
+        }
+        textarea:focus {
+            outline: none;
+            border-color: #3b82f6; /* Blue 500 */
+            box-shadow: 0 0 0 3px rgba(59, 130, 246, 0.5);
+        }
+        /* Specific style for RTL output */
+        #whatsappOutput {
+            text-align: right;
+        }
+    </style>
+</head>
+<body class="bg-gray-50 min-h-screen p-4 sm:p-8">
+
+    <div id="app" class="max-w-4xl mx-auto bg-white p-6 sm:p-10 rounded-xl shadow-2xl border border-gray-100">
+        <h1 class="text-3xl font-extrabold text-gray-900 mb-4 text-center">
+            Email HTML to WhatsApp Converter
+        </h1>
+        <p class="text-gray-600 mb-8 text-center">
+            Paste your raw email HTML below to convert it into a simple, structured format ready for WhatsApp.
+        </p>
+
+        <!-- Instruction Card -->
+        <div class="bg-blue-50 p-4 mb-8 rounded-lg border-l-4 border-blue-500 shadow-md">
+            <h2 class="font-semibold text-lg text-blue-800 mb-2">How to Get the HTML Source Code:</h2>
+            <ol class="list-decimal list-inside text-sm text-blue-700 space-y-2">
+                <li><strong class="font-medium">Open the email</strong> in Gmail on a desktop browser.</li>
+                <li>Click the **three-dot menu** ($\dots$) next to the Reply button.</li>
+                <li>Select **"Show original"**.</li>
+                <li>In the new tab, select and copy **all content** from the main source code box.</li>
+                <li>Paste that entire code block into the **Input HTML** area below.</li>
+            </ol>
+        </div>
+
+        <!-- Input Area -->
+        <div class="mb-8">
+            <label for="htmlInput" class="block text-lg font-medium text-gray-700 mb-2">
+                1. Input Email HTML Source Code
+            </label>
+            <textarea id="htmlInput" rows="10" class="w-full p-4 border rounded-lg focus:ring-blue-500 focus:border-blue-500 shadow-inner" placeholder="Paste the raw HTML source code here..."></textarea>
+        </div>
+
+        <!-- Convert Button -->
+        <div class="flex justify-center mb-8">
+            <button onclick="convertAndDisplay()" class="w-full sm:w-auto px-8 py-3 bg-blue-600 text-white font-bold rounded-full shadow-lg hover:bg-blue-700 transition duration-150 ease-in-out transform hover:scale-[1.01] focus:outline-none focus:ring-4 focus:ring-blue-500 focus:ring-opacity-50">
+                Convert to WhatsApp Format
+            </button>
+        </div>
+
+        <!-- Output Area -->
+        <div>
+            <label for="whatsappOutput" class="block text-lg font-medium text-gray-700 mb-2">
+                2. WhatsApp-Ready Text (Copy & Paste)
+            </label>
+            <!-- Added dir="rtl" for Hebrew and other RTL languages -->
+            <textarea id="whatsappOutput" rows="10" readonly class="w-full p-4 border rounded-lg bg-gray-50 text-gray-800 shadow-inner" dir="rtl" placeholder="Converted text will appear here..."></textarea>
+            <p id="messageBox" class="text-sm mt-2 text-red-500"></p>
+        </div>
+    </div>
+
+    <script type="module">
+        // --- Firebase Boilerplate (Required but not strictly used for this front-end converter) ---
+        import { initializeApp } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-app.js";
+        import { getAuth, signInAnonymously, signInWithCustomToken } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-auth.js";
+        import { getFirestore, setLogLevel } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-firestore.js";
+
+        // Global variables provided by the Canvas environment
+        const appId = typeof __app_id !== 'undefined' ? __app_id : 'default-app-id';
+        const firebaseConfig = typeof __firebase_config !== 'undefined' ? JSON.parse(__firebase_config) : {};
+        const initialAuthToken = typeof __initial_auth_token !== 'undefined' ? __initial_auth_token : null;
+
+        let app, db, auth;
+
+        // Initialize Firebase
+        if (Object.keys(firebaseConfig).length > 0) {
+            setLogLevel('debug');
+            app = initializeApp(firebaseConfig);
+            db = getFirestore(app);
+            auth = getAuth(app);
+
+            // Authentication
+            async function authenticate() {
+                try {
+                    if (initialAuthToken) {
+                        await signInWithCustomToken(auth, initialAuthToken);
+                    } else {
+                        await signInAnonymously(auth);
+                    }
+                    // const userId = auth.currentUser?.uid || crypto.randomUUID();
+                    // console.log("Firebase initialized and authenticated. User ID:", userId);
+                } catch (error) {
+                    console.error("Firebase Auth Error:", error);
+                }
+            }
+            authenticate();
+        }
+        // --- End Firebase Boilerplate ---
+
+        // Helper function to show messages
+        function showMessage(text, isError = false) {
+            const box = document.getElementById('messageBox');
+            box.textContent = text;
+            box.className = `text-sm mt-2 ${isError ? 'text-red-500' : 'text-green-600'}`;
+        }
+
+        /**
+         * The core conversion function. It takes raw HTML, parses it, and transforms
+         * structural elements into WhatsApp's simple markdown syntax.
+         * @param {string} htmlString - The raw HTML content from Gmail.
+         * @returns {string} - The WhatsApp-ready plain text.
+         */
+        function convertHtmlToWhatsapp(htmlString) {
+            if (!htmlString.trim()) return '';
+
+            // 1. Prepare DOM parser
+            const tempDiv = document.createElement('div');
+            // Remove scripts and style tags
+            htmlString = htmlString.replace(/<script\b[^>]*>([\s\S]*?)<\/script>/gim, "")
+                                   .replace(/<style\b[^>]*>([\s\S]*?)<\/style>/gim, "");
+            tempDiv.innerHTML = htmlString;
+            let output = '';
+
+            // Stack to track list state for nested lists
+            const listStack = [];
+            // Right-to-Left Mark: Helps keep the marker (like '*') correctly positioned next to RTL text.
+            const RLM = '\u200f'; 
+
+            /**
+             * Recursively processes a DOM node.
+             * @param {Node} node - The current DOM node.
+             * @returns {string} - The converted text fragment.
+             */
+            function processNode(node) {
+                let text = '';
+
+                // Handle Text Nodes
+                if (node.nodeType === 3) { // Node.TEXT_NODE
+                    // Keep text content, cleaning up internal whitespace/newlines
+                    return node.textContent.replace(/[\r\n\t]+/g, ' ').replace(/\s+/g, ' ');
+                }
+
+                // Handle Element Nodes
+                if (node.nodeType === 1) { // Node.ELEMENT_NODE
+                    const tagName = node.tagName.toUpperCase();
+
+                    // --- 1. Manage List State (Push/Pop) ---
+                    if (tagName === 'UL') {
+                        listStack.push({ type: 'UL' });
+                    } else if (tagName === 'OL') {
+                        listStack.push({ type: 'OL', count: 0 }); // Start counter for ordered list
+                    }
+                    
+                    // --- 2. Process Children Recursively ---
+                    let childrenText = '';
+                    for (const child of node.childNodes) {
+                        childrenText += processNode(child);
+                    }
+                    
+                    // --- 3. Manage List State (Pop) ---
+                    if (tagName === 'UL' || tagName === 'OL') {
+                        listStack.pop();
+                    }
+
+                    // --- 4. Apply Inline Formatting ---
+                    let content = childrenText.trim();
+                    if (tagName === 'B' || tagName === 'STRONG') {
+                        content = '*' + content + '*';
+                    } else if (tagName === 'I' || tagName === 'EM') {
+                        content = '_' + content + '_';
+                    } else if (tagName === 'DEL' || tagName === 'STRIKE') {
+                        content = '~' + content + '~';
+                    } else if (tagName === 'A') {
+                        // Handle links: WhatsApp prefers plain URL text, but we'll show [Text (URL)]
+                        const href = node.getAttribute('href') || '';
+                        if (content && href) {
+                             content = `[${content}](${href})`;
+                        } else if (href) {
+                             content = href;
+                        }
+                    }
+
+                    // --- 5. Handle Block Elements (Applying Newlines & Indentation) ---
+                    
+                    if (tagName === 'P') {
+                        // Paragraphs get a double newline break
+                        text = content + '\n\n';
+                    } else if (tagName === 'BR') {
+                         text = '\n'; // Single line break
+                    } else if (tagName === 'LI') {
+                        const listLevel = listStack.length;
+                        const parentList = listStack[listLevel - 1];
+                        
+                        // Indentation: 2 spaces per level minus 1 (level 1 has 0 spaces)
+                        const indent = '  '.repeat(listLevel - 1);
+                        let marker = '';
+
+                        if (parentList && parentList.type === 'UL') {
+                            // Nested bullet pattern: *, -, + (or fall back to +)
+                            if (listLevel === 1) marker = '* ';
+                            else if (listLevel === 2) marker = '- ';
+                            else marker = '+ ';
+                            
+                            // Apply RLM for RTL text flow
+                            text = '\n' + indent + RLM + marker + content; 
+                        } else if (parentList && parentList.type === 'OL') {
+                            parentList.count++;
+                            marker = parentList.count + '. ';
+                            
+                            // Apply RLM for RTL text flow
+                            text = '\n' + indent + RLM + marker + content;
+                        }
+                    } else if (['DIV', 'H1', 'H2', 'H3', 'BLOCKQUOTE'].includes(tagName)) {
+                        // Other block elements
+                        if (content.length > 0) {
+                            text = content + '\n\n';
+                        }
+                    } else {
+                        // For all other tags (span, font, etc.), just return the content
+                        text = childrenText;
+                    }
+
+                    return text;
+                }
+
+                return '';
+            }
+
+            // Start conversion from the root element
+            for (const child of tempDiv.childNodes) {
+                output += processNode(child);
+            }
+
+            // Final cleanup: remove excessive newlines and trim whitespace
+            output = output.replace(/(\n[ \t]*){3,}/g, '\n\n');
+            return output.trim();
+        }
+
+        // Global function attached to the button click
+        window.convertAndDisplay = function() {
+            const htmlInput = document.getElementById('htmlInput');
+            const whatsappOutput = document.getElementById('whatsappOutput');
+
+            try {
+                const convertedText = convertHtmlToWhatsapp(htmlInput.value);
+                whatsappOutput.value = convertedText;
+                showMessage('Conversion successful! You can now copy the text from the box below.', false);
+            } catch (e) {
+                console.error("Conversion Error:", e);
+                whatsappOutput.value = "Error during conversion. Please check your HTML input for malformed tags.";
+                showMessage(`Conversion failed: ${e.message}`, true);
+            }
+        };
+
+        // Example to pre-fill the input with a placeholder HTML structure
+        window.onload = () => {
+             // Added Hebrew text to the example to demonstrate RTL functionality
+             const exampleHtml = `<div style="font-family: Arial; color: #333;">
+    <p dir="rtl">שלום לכולם,</p>
+    <p dir="rtl">זוהי סיכום הבדיקה האחרונה. אנא שימו לב <b>במיוחד</b> לנקודות המפורטות מטה:</p>
+    <ul dir="rtl" style="list-style-type: disc;">
+        <li>בדיקת _דוחות כספיים רבעוניים_ לדיוק מירבי.</li>
+        <li>עדכון אבני הדרך בתוכנית הפרויקט:
+            <ul dir="rtl" style="list-style-type: circle;">
+                <li>שלב 1: יש לסיים עד יום שני.</li>
+                <li>שלב 2: להתחיל מייד לאחר מכן.</li>
+            </ul>
+        </li>
+        <li>שליחת הגרסה הסופית ל<a href="https://example.com">*כל* בעלי העניין</a>.</li>
+    </ul>
+    <p dir="rtl">הפעולות הבאות הן:</p>
+    <ol dir="rtl">
+        <li>יצירת קשר עם הלקוח.</li>
+        <li>סגירת החוזה.</li>
+    </ol>
+    <p dir="rtl">בברכה,<br>
+    המנהל</p>
+</div>`;
+            document.getElementById('htmlInput').value = exampleHtml;
+        };
+    </script>
+</body>
+</html>
+
